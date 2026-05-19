@@ -1,0 +1,149 @@
+'use client';
+import { useState, useEffect } from 'react';
+import AppLayout from '@/components/AppLayout';
+import { useAuth } from '@/components/AuthProvider';
+
+function ReceiptsInner() {
+  const { apiFetch }            = useAuth();
+  const [receipts, setReceipts] = useState([]);
+  const [total,    setTotal]    = useState(0);
+  const [page,     setPage]     = useState(1);
+  const [pages,    setPages]    = useState(1);
+  const [search,   setSearch]   = useState('');
+  const [loading,  setLoading]  = useState(true);
+  const [selected, setSelected] = useState(null);
+
+  async function load(p = 1, s = search) {
+    setLoading(true);
+    const res = await apiFetch(`/api/fiscal/receipt?page=${p}&limit=20&search=${encodeURIComponent(s)}`);
+    if (res?.data) {
+      setReceipts(res.data.receipts);
+      setTotal(res.data.total);
+      setPages(res.data.totalPages);
+      setPage(p);
+    }
+    setLoading(false);
+  }
+
+  useEffect(() => { load(1); }, []);
+
+  const typeLabel = t => ({ FiscalInvoice:'Invoice', CreditNote:'Credit Note', DebitNote:'Debit Note' }[t] || t);
+  const typeBadge = t => ({
+    FiscalInvoice: 'bg-green-100 text-green-700',
+    CreditNote:    'bg-red-100 text-red-700',
+    DebitNote:     'bg-yellow-100 text-yellow-700',
+  }[t] || 'bg-gray-100 text-gray-600');
+
+  return (
+    <div className="p-8">
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h1 className="text-2xl font-bold">Receipts</h1>
+          <p className="text-gray-500 text-sm">{total} total receipts</p>
+        </div>
+        <input className="input w-64" placeholder="Search invoice no…"
+          value={search} onChange={e => { setSearch(e.target.value); load(1, e.target.value); }} />
+      </div>
+
+      <div className="card p-0 overflow-hidden">
+        {loading ? (
+          <div className="py-16 text-center text-gray-400">Loading…</div>
+        ) : receipts.length === 0 ? (
+          <div className="py-16 text-center text-gray-400">No receipts found</div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="bg-gray-50 border-b">
+              <tr className="text-left text-gray-500">
+                <th className="px-6 py-3 font-medium">Invoice No</th>
+                <th className="px-6 py-3 font-medium">Type</th>
+                <th className="px-6 py-3 font-medium">Currency</th>
+                <th className="px-6 py-3 font-medium text-right">Total</th>
+                <th className="px-6 py-3 font-medium">Date & Time</th>
+                <th className="px-6 py-3 font-medium">Status</th>
+                <th className="px-6 py-3 font-medium">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {receipts.map(r => (
+                <tr key={r.id} className="hover:bg-gray-50">
+                  <td className="px-6 py-4 font-mono text-xs font-medium">{r.invoice_no}</td>
+                  <td className="px-6 py-4">
+                    <span className={`badge ${typeBadge(r.receipt_type)}`}>{typeLabel(r.receipt_type)}</span>
+                  </td>
+                  <td className="px-6 py-4">{r.receipt_currency}</td>
+                  <td className="px-6 py-4 text-right font-medium">{parseFloat(r.receipt_total).toFixed(2)}</td>
+                  <td className="px-6 py-4 text-gray-500">{new Date(r.receipt_date).toLocaleString()}</td>
+                  <td className="px-6 py-4">
+                    <span className={`badge ${r.status==='submitted'?'bg-green-100 text-green-700':'bg-gray-100 text-gray-600'}`}>
+                      {r.status}
+                    </span>
+                  </td>
+                  <td className="px-6 py-4">
+                    <button onClick={() => setSelected(r)} className="text-brand-500 hover:underline text-xs">View</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {pages > 1 && (
+          <div className="flex justify-center gap-2 py-4 border-t">
+            {Array.from({length: pages}, (_, i) => i+1).map(p => (
+              <button key={p} onClick={() => load(p)}
+                className={`w-8 h-8 rounded-lg text-sm font-medium transition-colors
+                  ${p === page ? 'bg-brand-500 text-white' : 'hover:bg-gray-100 text-gray-600'}`}>
+                {p}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {selected && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setSelected(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6" onClick={e => e.stopPropagation()}>
+            <div className="flex justify-between items-start mb-4">
+              <h3 className="font-bold text-lg">{selected.invoice_no}</h3>
+              <button onClick={() => setSelected(null)} className="text-gray-400 hover:text-gray-600 text-2xl leading-none">×</button>
+            </div>
+            <div className="space-y-3 text-sm">
+              <div className="grid grid-cols-2 gap-3">
+                <div><span className="text-gray-500">Type:</span> <strong>{typeLabel(selected.receipt_type)}</strong></div>
+                <div><span className="text-gray-500">Currency:</span> <strong>{selected.receipt_currency}</strong></div>
+                <div><span className="text-gray-500">Total:</span> <strong>{parseFloat(selected.receipt_total).toFixed(2)}</strong></div>
+                <div><span className="text-gray-500">ZIMRA ID:</span> <strong>{selected.zimra_receipt_id || '—'}</strong></div>
+              </div>
+              {selected.verification_code && (
+                <div className="p-3 bg-gray-50 rounded-lg">
+                  <p className="text-xs text-gray-500 mb-1">Verification Code</p>
+                  <p className="font-mono font-bold tracking-widest">{selected.verification_code}</p>
+                </div>
+              )}
+              <div>
+                <p className="text-gray-500 mb-2">Line Items</p>
+                {(selected.receipt_lines || []).map((l,i) => (
+                  <div key={i} className="flex justify-between py-1 border-b last:border-0">
+                    <span>{l.receiptLineName} × {l.receiptLineQuantity}</span>
+                    <span className="font-medium">{parseFloat(l.receiptLineTotal).toFixed(2)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="flex gap-3 mt-5">
+              <button onClick={() => window.print()} className="btn-secondary flex-1">🖨️ Print</button>
+              <button onClick={() => setSelected(null)} className="btn-primary flex-1">Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function ReceiptsPage() {
+  return (
+    <AppLayout>
+      <ReceiptsInner />
+    </AppLayout>
+  );
+}
