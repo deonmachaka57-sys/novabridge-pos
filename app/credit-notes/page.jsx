@@ -68,8 +68,8 @@ function CreditNotesInner() {
       const receipt = {
         receiptType:              'CreditNote',
         receiptCurrency:          original.receipt_currency,
-        receiptDate:              new Date().toISOString().slice(0,19),
-        invoiceNo:                `CN-${original.invoice_no}-${Date.now()}`,
+        receiptDate:              (() => { const d = new Date(); d.setMinutes(d.getMinutes() + d.getTimezoneOffset() + 120); return d.toISOString().slice(0,19); })(),
+        // invoiceNo assigned sequentially by server — not sent from client
         receiptNotes:             notes,
         creditDebitNote:          { receiptID: original.id },
         receiptLinesTaxInclusive: true,

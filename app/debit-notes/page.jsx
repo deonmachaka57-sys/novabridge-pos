@@ -5,6 +5,26 @@ import { useAuth } from '@/components/AuthProvider';
 
 const PAYMENT_TYPES = ['Cash','Card','MobileWallet','BankTransfer','Credit','Other'];
 
+// Fallback tax presets — replaced with device's applicable_taxes once loaded
+const FALLBACK_TAX_PRESETS = [
+  { label: '15% VAT', taxID: 1, taxPercent: 15,   taxCode: 'C' },
+  { label: '0% VAT',  taxID: 2, taxPercent: 0,    taxCode: 'B' },
+  { label: 'Exempt',  taxID: 3, taxPercent: null,  taxCode: 'D' },
+];
+
+function taxEntryToPreset(t) {
+  const pct = t.taxPercent ?? t.taxRate ?? null;
+  const label = pct === null || pct === 0
+    ? (pct === 0 ? `0% ${t.taxCode}` : `Exempt (${t.taxCode})`)
+    : `${pct}% ${t.taxCode}`;
+  return { label, taxID: t.taxID ?? t.id, taxPercent: pct, taxCode: t.taxCode ?? t.code };
+}
+
+function emptyLine(presets) {
+  const p = (presets || FALLBACK_TAX_PRESETS)[0];
+  return { name:'', amount:'', taxID: p.taxID, taxPercent: p.taxPercent, taxCode: p.taxCode, taxLabel: p.label };
+}
+
 function DebitNotesInner() {
   const { apiFetch }              = useAuth();
   const [receipts, setReceipts]   = useState([]);
@@ -12,7 +32,8 @@ function DebitNotesInner() {
   const [devices,  setDevices]    = useState([]);
   const [deviceId, setDeviceId]   = useState('');
   const [notes,    setNotes]      = useState('');
-  const [lines,    setLines]      = useState([{ name:'', amount:'', taxID:1, taxPercent:15, taxCode:'A' }]);
+  const [taxPresets, setTaxPresets] = useState(FALLBACK_TAX_PRESETS);
+  const [lines,    setLines]      = useState([emptyLine(FALLBACK_TAX_PRESETS)]);
   const [payment,  setPayment]    = useState({ type:'Cash', amount:'' });
   const [busy,     setBusy]       = useState(false);
   const [error,    setError]      = useState('');
@@ -22,10 +43,33 @@ function DebitNotesInner() {
 
   useEffect(() => {
     apiFetch('/api/devices').then(res => {
-      if (res?.data) { setDevices(res.data); if (res.data[0]) setDeviceId(res.data[0].id); }
+      if (res?.data) {
+        setDevices(res.data);
+        if (res.data[0]) {
+          setDeviceId(res.data[0].id);
+          applyDeviceTaxPresets(res.data[0]);
+        }
+      }
     });
     loadReceipts();
   }, []);
+
+  useEffect(() => {
+    if (!deviceId) return;
+    const dev = devices.find(d => d.id === deviceId);
+    if (dev) applyDeviceTaxPresets(dev);
+  }, [deviceId]);
+
+  function applyDeviceTaxPresets(dev) {
+    const raw = dev?.applicable_taxes;
+    if (Array.isArray(raw) && raw.length > 0) {
+      const presets = raw.map(taxEntryToPreset);
+      setTaxPresets(presets);
+      setLines([emptyLine(presets)]);
+    } else {
+      setTaxPresets(FALLBACK_TAX_PRESETS);
+    }
+  }
 
   async function loadReceipts() {
     setLoading(true);
@@ -74,8 +118,8 @@ function DebitNotesInner() {
       const receipt = {
         receiptType:              'DebitNote',
         receiptCurrency:          selected.receipt_currency,
-        receiptDate:              new Date().toISOString().slice(0,19),
-        invoiceNo:                `DN-${selected.invoice_no}-${Date.now()}`,
+        receiptDate:              (() => { const d = new Date(); d.setMinutes(d.getMinutes() + d.getTimezoneOffset() + 120); return d.toISOString().slice(0,19); })(),
+        // invoiceNo assigned sequentially by server — not sent from client
         receiptNotes:             notes,
         creditDebitNote:          { receiptID: selected.id },
         receiptLinesTaxInclusive: true,
@@ -93,7 +137,7 @@ function DebitNotesInner() {
       setResult(res.data);
       setSelected(null);
       setNotes('');
-      setLines([{ name:'', amount:'', taxID:1, taxPercent:15, taxCode:'A' }]);
+      setLines([emptyLine(taxPresets)]);
       loadReceipts();
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
@@ -193,15 +237,25 @@ function DebitNotesInner() {
                 <div key={i} className="flex gap-2 mb-2">
                   <input className="input flex-1" placeholder="Description" required
                     value={l.name} onChange={e => setLines(ls => ls.map((x,j) => j===i ? {...x,name:e.target.value} : x))} />
-                  <input className="input w-28" type="number" step="0.01" placeholder="Amount" required
+                  <input className="input w-24" type="number" step="0.01" placeholder="Amount" required
                     value={l.amount} onChange={e => setLines(ls => ls.map((x,j) => j===i ? {...x,amount:e.target.value} : x))} />
+                  <select className="input w-32"
+                    value={l.taxLabel || taxPresets[0]?.label}
+                    onChange={e => {
+                      const preset = taxPresets.find(t => t.label === e.target.value) || taxPresets[0];
+                      setLines(ls => ls.map((x,j) => j===i
+                        ? {...x, taxLabel: preset.label, taxID: preset.taxID, taxPercent: preset.taxPercent, taxCode: preset.taxCode}
+                        : x));
+                    }}>
+                    {taxPresets.map(t => <option key={t.label}>{t.label}</option>)}
+                  </select>
                   {lines.length > 1 && (
                     <button type="button" onClick={() => setLines(ls => ls.filter((_,j) => j!==i))}
                       className="text-red-400 hover:text-red-600 text-xl">×</button>
                   )}
                 </div>
               ))}
-              <button type="button" onClick={() => setLines(ls => [...ls, { name:'', amount:'', taxID:1, taxPercent:15, taxCode:'A' }])}
+              <button type="button" onClick={() => setLines(ls => [...ls, emptyLine(taxPresets)])}
                 className="text-sm text-brand-500 hover:text-brand-700 font-medium">+ Add line</button>
             </div>
 

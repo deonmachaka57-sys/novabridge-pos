@@ -4,18 +4,18 @@ import { usePathname } from 'next/navigation';
 import { useAuth } from './AuthProvider';
 
 const NAV = [
-  { href: '/dashboard',    label: 'Dashboard',      icon: '📊', roles: ['superadmin','admin','manager','cashier'] },
-  { href: '/pos',          label: 'POS',             icon: '🛒', roles: ['superadmin','admin','manager','cashier'] },
-  { href: '/receipts',     label: 'Receipts',        icon: '🧾', roles: ['superadmin','admin','manager','cashier'] },
-  { href: '/credit-notes', label: 'Credit Notes',    icon: '↩️', roles: ['superadmin','admin','manager','cashier'] },
-  { href: '/debit-notes',  label: 'Debit Notes',     icon: '↪️', roles: ['superadmin','admin','manager','cashier'] },
-  { href: '/print',        label: 'Print',           icon: '🖨️', roles: ['superadmin','admin','manager','cashier'] },
-  { href: '/reports',      label: 'Reports',         icon: '📈', roles: ['superadmin','admin','manager'] },
-  { href: '/taxes',        label: 'Tax Management',  icon: '💰', roles: ['superadmin','admin','manager'] },
-  { href: '/submit-file',  label: 'Submit File',     icon: '📤', roles: ['superadmin','admin','manager'] },
-  { href: '/devices',      label: 'Devices',         icon: '🖥️',  roles: ['superadmin','admin','manager'] },
-  { href: '/users',        label: 'Users',           icon: '👥', roles: ['superadmin','admin','manager'] },
-  { href: '/settings',     label: 'Settings',        icon: '⚙️',  roles: ['superadmin','admin'] },
+  { href: '/dashboard',    label: 'Dashboard',      roles: ['superadmin','admin','manager','cashier'] },
+  { href: '/pos',          label: 'POS',            roles: ['superadmin','admin','manager','cashier'] },
+  { href: '/receipts',     label: 'Receipts',       roles: ['superadmin','admin','manager','cashier'] },
+  { href: '/credit-notes', label: 'Credit Notes',   roles: ['superadmin','admin','manager','cashier'] },
+  { href: '/debit-notes',  label: 'Debit Notes',    roles: ['superadmin','admin','manager','cashier'] },
+  { href: '/print',        label: 'Print',          roles: ['superadmin','admin','manager','cashier'] },
+  { href: '/reports',      label: 'Reports',        roles: ['superadmin','admin','manager'] },
+  { href: '/taxes',        label: 'Tax Management', roles: ['superadmin','admin','manager'] },
+  { href: '/submit-file',  label: 'Submit File',    roles: ['superadmin','admin','manager'] },
+  { href: '/devices',      label: 'Devices',        roles: ['superadmin','admin','manager'] },
+  { href: '/users',        label: 'Users',          roles: ['superadmin','admin','manager'] },
+  { href: '/settings',     label: 'Settings',       roles: ['superadmin','admin'] },
 ];
 
 export default function Sidebar() {
@@ -41,7 +41,7 @@ export default function Sidebar() {
         {/* Business */}
         {user?.businessName && (
           <div className="px-6 py-2 bg-brand-900 text-xs text-brand-200 truncate shrink-0">
-            🏢 {user.businessName}
+            {user.businessName}
           </div>
         )}
 
@@ -51,9 +51,8 @@ export default function Sidebar() {
             const active = pathname.startsWith(item.href);
             return (
               <Link key={item.href} href={item.href}
-                className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors
+                className={`flex items-center px-3 py-2 rounded-lg text-sm font-medium transition-colors
                   ${active ? 'bg-brand-600 text-white' : 'text-brand-100 hover:bg-brand-700 hover:text-white'}`}>
-                <span className="text-base">{item.icon}</span>
                 {item.label}
               </Link>
             );

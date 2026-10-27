@@ -16,11 +16,11 @@ function TaxesInner() {
         if (device.applicable_taxes) {
           setTaxes(device.applicable_taxes);
         } else {
-          // Default ZIMRA taxes
+          // Fallback — shown before GetConfig has run; taxCodes match ZIMRA v7.2 defaults
           setTaxes([
-            { taxID: 1, taxName: 'VAT Standard Rate', taxPercent: 15, taxCode: 'A', taxValidFrom: '2024-01-01', taxValidTill: null },
-            { taxID: 2, taxName: 'VAT Zero Rate',     taxPercent: 0,  taxCode: 'B', taxValidFrom: '2024-01-01', taxValidTill: null },
-            { taxID: 3, taxName: 'VAT Exempt',        taxPercent: null, taxCode: 'C', taxValidFrom: '2024-01-01', taxValidTill: null },
+            { taxID: 1, taxName: 'VAT Standard Rate', taxPercent: 15,   taxCode: 'C', taxValidFrom: '2024-01-01', taxValidTill: null },
+            { taxID: 2, taxName: 'VAT Zero Rate',     taxPercent: 0,    taxCode: 'B', taxValidFrom: '2024-01-01', taxValidTill: null },
+            { taxID: 3, taxName: 'VAT Exempt',        taxPercent: null, taxCode: 'D', taxValidFrom: '2024-01-01', taxValidTill: null },
           ]);
         }
       }

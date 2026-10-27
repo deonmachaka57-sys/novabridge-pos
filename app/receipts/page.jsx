@@ -3,6 +3,8 @@ import { useState, useEffect } from 'react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/components/AuthProvider';
 
+const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
+
 function ReceiptsInner() {
   const { apiFetch }            = useAuth();
   const [receipts, setReceipts] = useState([]);
@@ -10,12 +12,13 @@ function ReceiptsInner() {
   const [page,     setPage]     = useState(1);
   const [pages,    setPages]    = useState(1);
   const [search,   setSearch]   = useState('');
+  const [limit,    setLimit]    = useState(20);
   const [loading,  setLoading]  = useState(true);
   const [selected, setSelected] = useState(null);
 
-  async function load(p = 1, s = search) {
+  async function load(p = 1, s = search, lim = limit) {
     setLoading(true);
-    const res = await apiFetch(`/api/fiscal/receipt?page=${p}&limit=20&search=${encodeURIComponent(s)}`);
+    const res = await apiFetch(`/api/fiscal/receipt?page=${p}&limit=${lim}&search=${encodeURIComponent(s)}`);
     if (res?.data) {
       setReceipts(res.data.receipts);
       setTotal(res.data.total);
@@ -27,12 +30,20 @@ function ReceiptsInner() {
 
   useEffect(() => { load(1); }, []);
 
+  function handleLimitChange(newLimit) {
+    setLimit(newLimit);
+    load(1, search, newLimit);
+  }
+
   const typeLabel = t => ({ FiscalInvoice:'Invoice', CreditNote:'Credit Note', DebitNote:'Debit Note' }[t] || t);
   const typeBadge = t => ({
     FiscalInvoice: 'bg-green-100 text-green-700',
     CreditNote:    'bg-red-100 text-red-700',
     DebitNote:     'bg-yellow-100 text-yellow-700',
   }[t] || 'bg-gray-100 text-gray-600');
+
+  const start = total === 0 ? 0 : (page - 1) * limit + 1;
+  const end   = Math.min(page * limit, total);
 
   return (
     <div className="p-8">
@@ -86,17 +97,53 @@ function ReceiptsInner() {
             </tbody>
           </table>
         )}
-        {pages > 1 && (
-          <div className="flex justify-center gap-2 py-4 border-t">
-            {Array.from({length: pages}, (_, i) => i+1).map(p => (
-              <button key={p} onClick={() => load(p)}
-                className={`w-8 h-8 rounded-lg text-sm font-medium transition-colors
-                  ${p === page ? 'bg-brand-500 text-white' : 'hover:bg-gray-100 text-gray-600'}`}>
-                {p}
-              </button>
-            ))}
+
+        {/* Pagination + rows per page */}
+        <div className="flex items-center justify-between px-6 py-4 border-t bg-gray-50 text-sm text-gray-500">
+          <div className="flex items-center gap-2">
+            <span>Rows per page:</span>
+            <select
+              className="input py-1 px-2 text-sm w-auto"
+              value={limit}
+              onChange={e => handleLimitChange(Number(e.target.value))}
+            >
+              {PAGE_SIZE_OPTIONS.map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
           </div>
-        )}
+
+          <span>{start}–{end} of {total}</span>
+
+          <div className="flex gap-1">
+            <button onClick={() => load(page - 1)} disabled={page <= 1}
+              className="px-3 py-1 rounded-lg hover:bg-gray-200 disabled:opacity-30 disabled:cursor-not-allowed">
+              ‹ Prev
+            </button>
+            {Array.from({length: Math.min(pages, 7)}, (_, i) => {
+              // Show pages around current
+              let p;
+              if (pages <= 7) {
+                p = i + 1;
+              } else if (page <= 4) {
+                p = i + 1;
+              } else if (page >= pages - 3) {
+                p = pages - 6 + i;
+              } else {
+                p = page - 3 + i;
+              }
+              return (
+                <button key={p} onClick={() => load(p)}
+                  className={`w-8 h-8 rounded-lg text-sm font-medium transition-colors
+                    ${p === page ? 'bg-brand-500 text-white' : 'hover:bg-gray-200 text-gray-600'}`}>
+                  {p}
+                </button>
+              );
+            })}
+            <button onClick={() => load(page + 1)} disabled={page >= pages}
+              className="px-3 py-1 rounded-lg hover:bg-gray-200 disabled:opacity-30 disabled:cursor-not-allowed">
+              Next ›
+            </button>
+          </div>
+        </div>
       </div>
 
       {selected && (

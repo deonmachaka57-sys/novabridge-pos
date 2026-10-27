@@ -4,12 +4,16 @@ import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/components/AuthProvider';
 
 function DevicesInner() {
-  const { apiFetch }          = useAuth();
-  const [devices, setDevices] = useState([]);
-  const [showAdd, setShowAdd] = useState(false);
-  const [form,    setForm]    = useState({ zimraDeviceId:'', activationKey:'', serialNo:'', modelName:'NovabridgePOS', modelVersion:'1.0.0' });
-  const [busy,    setBusy]    = useState(false);
-  const [error,   setError]   = useState('');
+  const { apiFetch }              = useAuth();
+  const [devices,   setDevices]   = useState([]);
+  const [showAdd,   setShowAdd]   = useState(false);
+  const [form,      setForm]      = useState({ zimraDeviceId:'', activationKey:'', serialNo:'', modelName:'NovabridgePOS', modelVersion:'1.0.0' });
+  const [busy,      setBusy]      = useState(false);
+  const [error,     setError]     = useState('');
+  const [regBusy,   setRegBusy]   = useState(null);  // deviceId currently registering
+  const [regResult, setRegResult] = useState({});    // { [deviceId]: { ok, msg } }
+  const [cfgBusy,   setCfgBusy]   = useState(null);  // deviceId currently syncing config
+  const [cfgResult, setCfgResult] = useState({});    // { [deviceId]: { ok, msg } }
 
   async function load() {
     const res = await apiFetch('/api/devices');
@@ -25,6 +29,42 @@ function DevicesInner() {
       setShowAdd(false); load();
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
+  }
+
+  async function handleRegister(deviceId) {
+    setRegBusy(deviceId);
+    setRegResult(r => ({ ...r, [deviceId]: null }));
+    try {
+      const res = await apiFetch('/api/devices/register', {
+        method: 'POST',
+        body: JSON.stringify({ deviceId }),
+      });
+      if (!res?.success) throw new Error(res?.message || 'Registration failed');
+      setRegResult(r => ({ ...r, [deviceId]: { ok: true, msg: `Registered — cert valid till ${res.data.certValidTill ?? 'N/A'}` } }));
+      load();
+    } catch (e) {
+      setRegResult(r => ({ ...r, [deviceId]: { ok: false, msg: e.message } }));
+    } finally {
+      setRegBusy(null);
+    }
+  }
+
+  async function handleSyncConfig(deviceId) {
+    setCfgBusy(deviceId);
+    setCfgResult(r => ({ ...r, [deviceId]: null }));
+    try {
+      const res = await apiFetch('/api/devices/config', {
+        method: 'POST',
+        body: JSON.stringify({ deviceId }),
+      });
+      if (!res?.success) throw new Error(res?.message || 'Sync failed');
+      setCfgResult(r => ({ ...r, [deviceId]: { ok: true, msg: 'Config synced from ZIMRA' } }));
+      load();
+    } catch (e) {
+      setCfgResult(r => ({ ...r, [deviceId]: { ok: false, msg: e.message } }));
+    } finally {
+      setCfgBusy(null);
+    }
   }
 
   const dayStatusBadge = s => ({
@@ -92,6 +132,51 @@ function DevicesInner() {
             {d.cert_valid_till && new Date(d.cert_valid_till) - Date.now() < 30 * 86400000 && (
               <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-2 text-xs text-yellow-700">
                 ⚠️ Certificate expires {new Date(d.cert_valid_till).toLocaleDateString()}
+              </div>
+            )}
+
+            {/* Registration status + button */}
+            {!d.certificate_pem ? (
+              <div className="border-t pt-3 space-y-2">
+                <p className="text-xs text-orange-600 font-medium">Not registered with ZIMRA</p>
+                {regResult[d.id] && (
+                  <p className={`text-xs ${regResult[d.id].ok ? 'text-green-600' : 'text-red-600'}`}>
+                    {regResult[d.id].msg}
+                  </p>
+                )}
+                <button
+                  onClick={() => handleRegister(d.id)}
+                  disabled={regBusy === d.id}
+                  className="w-full text-sm py-1.5 rounded-lg border border-brand-500 text-brand-600 hover:bg-brand-50 disabled:opacity-50 transition-colors"
+                >
+                  {regBusy === d.id ? 'Registering…' : 'Register with ZIMRA'}
+                </button>
+              </div>
+            ) : (
+              <div className="border-t pt-3 space-y-2">
+                <p className="text-xs text-green-600 font-medium">Registered with ZIMRA</p>
+                {d.cert_valid_till && (
+                  <p className="text-xs text-gray-400">
+                    Cert valid till {new Date(d.cert_valid_till).toLocaleDateString()}
+                  </p>
+                )}
+                {d.config_synced_at && (
+                  <p className="text-xs text-gray-400">
+                    Config synced {new Date(d.config_synced_at).toLocaleString()}
+                  </p>
+                )}
+                {cfgResult[d.id] && (
+                  <p className={`text-xs ${cfgResult[d.id].ok ? 'text-green-600' : 'text-red-600'}`}>
+                    {cfgResult[d.id].msg}
+                  </p>
+                )}
+                <button
+                  onClick={() => handleSyncConfig(d.id)}
+                  disabled={cfgBusy === d.id}
+                  className="w-full text-sm py-1.5 rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-50 transition-colors"
+                >
+                  {cfgBusy === d.id ? 'Syncing…' : '↺ Sync Config'}
+                </button>
               </div>
             )}
           </div>

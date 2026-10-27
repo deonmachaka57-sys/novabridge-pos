@@ -3,16 +3,33 @@ import { useState, useEffect } from 'react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/components/AuthProvider';
 
-const CURRENCIES = ['USD','ZWL'];
+const CURRENCIES = ['USD','ZWG'];
 const PAYMENT_TYPES = ['Cash','Card','MobileWallet','BankTransfer','Credit','Other'];
-const TAX_PRESETS = [
-  { label: '15% VAT', taxID: 1, taxPercent: 15,   taxCode: 'A' },
+
+// Fallback used only when the device has no applicable_taxes from ZIMRA yet
+const FALLBACK_TAX_PRESETS = [
+  { label: '15% VAT', taxID: 1, taxPercent: 15,   taxCode: 'C' },
   { label: '0% VAT',  taxID: 2, taxPercent: 0,    taxCode: 'B' },
-  { label: 'Exempt',  taxID: 3, taxPercent: null,  taxCode: 'C' },
+  { label: 'Exempt',  taxID: 3, taxPercent: null,  taxCode: 'D' },
 ];
 
-function newLine() {
-  return { id: Date.now(), name:'', qty:1, price:'', taxPreset: TAX_PRESETS[0], hsCode:'' };
+/** Convert a raw ZIMRA applicableTaxes entry into a UI-friendly preset object */
+function taxEntryToPreset(t) {
+  const pct = t.taxPercent ?? t.taxRate ?? null;
+  const label = pct === null || pct === 0
+    ? (pct === 0 ? `0% ${t.taxCode}` : `Exempt (${t.taxCode})`)
+    : `${pct}% ${t.taxCode}`;
+  return {
+    label,
+    taxID:      t.taxID      ?? t.id,
+    taxPercent: pct,
+    taxCode:    t.taxCode    ?? t.code,
+  };
+}
+
+function newLine(taxPresets) {
+  const preset = (taxPresets || FALLBACK_TAX_PRESETS)[0];
+  return { id: Date.now(), name:'', qty:1, price:'', taxPreset: preset, hsCode:'' };
 }
 function calcLine(line) {
   return Math.round((parseFloat(line.price)||0) * (parseFloat(line.qty)||0) * 100) / 100;
@@ -27,8 +44,9 @@ function POSInner() {
   const [devices, setDevices]     = useState([]);
   const [deviceId, setDeviceId]   = useState('');
   const [currency, setCurrency]   = useState('USD');
-  const [invoiceNo, setInvoiceNo] = useState(`INV-${Date.now()}`);
-  const [lines, setLines]         = useState([newLine()]);
+  const [taxPresets, setTaxPresets] = useState(FALLBACK_TAX_PRESETS);
+  // invoiceNo is assigned server-side — sequential per device, persisted in DB
+  const [lines, setLines]         = useState([newLine(FALLBACK_TAX_PRESETS)]);
   const [payments, setPayments]   = useState([{ type:'Cash', amount:'' }]);
   const [busy, setBusy]           = useState(false);
   const [result, setResult]       = useState(null);
@@ -36,9 +54,34 @@ function POSInner() {
 
   useEffect(() => {
     apiFetch('/api/devices').then(res => {
-      if (res?.data) { setDevices(res.data); if (res.data[0]) setDeviceId(res.data[0].id); }
+      if (res?.data) {
+        setDevices(res.data);
+        if (res.data[0]) {
+          setDeviceId(res.data[0].id);
+          applyDeviceTaxPresets(res.data[0]);
+        }
+      }
     });
   }, []);
+
+  // When the user switches device, reload that device's tax presets
+  useEffect(() => {
+    if (!deviceId) return;
+    const dev = devices.find(d => d.id === deviceId);
+    if (dev) applyDeviceTaxPresets(dev);
+  }, [deviceId]);
+
+  function applyDeviceTaxPresets(dev) {
+    const raw = dev?.applicable_taxes;
+    if (Array.isArray(raw) && raw.length > 0) {
+      const presets = raw.map(taxEntryToPreset);
+      setTaxPresets(presets);
+      // Reset lines so existing lines use the new first preset
+      setLines([newLine(presets)]);
+    } else {
+      setTaxPresets(FALLBACK_TAX_PRESETS);
+    }
+  }
 
   function updateLine(id, field, value) {
     setLines(ls => ls.map(l => l.id === id ? { ...l, [field]: value } : l));
@@ -72,8 +115,8 @@ function POSInner() {
       const receipt = {
         receiptType:              'FiscalInvoice',
         receiptCurrency:          currency,
-        receiptDate:              new Date().toISOString().slice(0,19),
-        invoiceNo,
+        receiptDate:              (() => { const d = new Date(); d.setMinutes(d.getMinutes() + d.getTimezoneOffset() + 120); return d.toISOString().slice(0,19); })(),
+        // invoiceNo assigned sequentially by server — not sent from client
         receiptLinesTaxInclusive: true,
         receiptLines: lineData.map((l, i) => ({
           receiptLineType:     'Sale',
@@ -106,9 +149,8 @@ function POSInner() {
       });
       if (!res?.success) throw new Error(res?.message || 'Submission failed');
       setResult(res.data);
-      setLines([newLine()]);
+      setLines([newLine(taxPresets)]);
       setPayments([{ type:'Cash', amount:'' }]);
-      setInvoiceNo(`INV-${Date.now()}`);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -121,7 +163,8 @@ function POSInner() {
       <div className="card text-center">
         <div className="text-5xl mb-3">✅</div>
         <h2 className="text-xl font-bold text-green-700">Receipt Submitted!</h2>
-        <p className="text-gray-500 text-sm mt-1">ZIMRA Receipt ID: <strong>{result.receiptID}</strong></p>
+        <p className="text-gray-500 text-sm mt-1">Invoice No: <strong>{result.invoiceNo}</strong></p>
+        <p className="text-gray-500 text-sm">ZIMRA Receipt ID: <strong>{result.receiptID ?? 'Pending'}</strong></p>
         {result.qrCode && (
           <div className="mt-4 p-4 bg-gray-50 rounded-lg text-left">
             <p className="text-xs text-gray-500 mb-1">Verification Code</p>
@@ -155,7 +198,7 @@ function POSInner() {
               </div>
               <div>
                 <label className="label">Invoice No</label>
-                <input className="input" value={invoiceNo} onChange={e => setInvoiceNo(e.target.value)} />
+                <div className="input bg-gray-50 text-gray-400 text-sm">Auto-assigned</div>
               </div>
               <div>
                 <label className="label">Currency</label>
@@ -189,8 +232,8 @@ function POSInner() {
                   <div className="col-span-2">
                     <label className="label text-xs">Tax</label>
                     <select className="input" value={line.taxPreset.label}
-                      onChange={e => updateLine(line.id,'taxPreset', TAX_PRESETS.find(t => t.label === e.target.value))}>
-                      {TAX_PRESETS.map(t => <option key={t.label}>{t.label}</option>)}
+                      onChange={e => updateLine(line.id,'taxPreset', taxPresets.find(t => t.label === e.target.value))}>
+                      {taxPresets.map(t => <option key={t.label}>{t.label}</option>)}
                     </select>
                   </div>
                   <div className="col-span-1 text-right">
@@ -204,7 +247,7 @@ function POSInner() {
                 </div>
               ))}
             </div>
-            <button onClick={() => setLines(ls => [...ls, newLine()])}
+            <button onClick={() => setLines(ls => [...ls, newLine(taxPresets)])}
               className="mt-4 text-sm text-brand-500 hover:text-brand-700 font-medium">
               + Add line
             </button>

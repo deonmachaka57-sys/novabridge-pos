@@ -49,8 +49,10 @@ export function AuthProvider({ children }) {
         ...options.headers,
       },
     });
-    const data = await res.json();
     if (res.status === 401) { logout(); return null; }
+    const text = await res.text();
+    if (!text) return null;
+    const data = JSON.parse(text);
     return data;
   }, [token, logout]);
 
