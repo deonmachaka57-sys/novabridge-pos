@@ -17,12 +17,37 @@ function ReceiptsInner() {
   const [search,   setSearch]   = useState('');
   const [limit,    setLimit]    = useState(20);
   const [loading,  setLoading]  = useState(true);
-  const [selected, setSelected] = useState(null);
-  const [business, setBusiness] = useState(null);
+  const [selected,     setSelected]     = useState(null);
+  const [business,     setBusiness]     = useState(null);
+  const [resubmitting, setResubmitting] = useState(false);
   const printRef = useRef(null);
 
   function handlePrint() {
     window.print();
+  }
+
+  async function handleResubmit() {
+    if (!selected || resubmitting) return;
+    setResubmitting(true);
+    try {
+      const res = await apiFetch('/api/fiscal/receipt/resubmit', {
+        method: 'POST',
+        body: JSON.stringify({ receiptId: selected.id }),
+      });
+      if (res?.ok) {
+        setSelected(s => s?.id === selected.id
+          ? { ...s, status: 'submitted', zimra_receipt_id: res.data?.zimraReceiptId ?? s.zimra_receipt_id }
+          : s);
+        // Refresh list so status badge updates
+        load(page);
+      } else {
+        alert(res?.error || 'Resubmission failed');
+      }
+    } catch (e) {
+      alert(e.message || 'Resubmission failed');
+    } finally {
+      setResubmitting(false);
+    }
   }
 
   async function load(p = 1, s = search, lim = limit) {
@@ -111,8 +136,12 @@ function ReceiptsInner() {
                   <td className="px-6 py-4 text-right font-medium">{parseFloat(r.receipt_total).toFixed(2)}</td>
                   <td className="px-6 py-4 text-gray-500">{new Date(r.receipt_date).toLocaleString()}</td>
                   <td className="px-6 py-4">
-                    <span className={`badge ${r.status==='submitted'?'bg-green-100 text-green-700':'bg-gray-100 text-gray-600'}`}>
-                      {r.status}
+                    <span className={`badge ${
+                      r.status === 'submitted'          ? 'bg-green-100 text-green-700' :
+                      r.status === 'pending_submission' ? 'bg-amber-100 text-amber-700' :
+                                                          'bg-gray-100 text-gray-600'
+                    }`}>
+                      {r.status === 'pending_submission' ? 'pending' : r.status}
                     </span>
                   </td>
                   <td className="px-6 py-4">
@@ -204,6 +233,15 @@ function ReceiptsInner() {
             </div>
             <div className="flex gap-3 mt-5">
               <button onClick={handlePrint} className="btn-secondary flex-1">🖨️ Print</button>
+              {selected.status === 'pending_submission' && (
+                <button
+                  onClick={handleResubmit}
+                  disabled={resubmitting}
+                  className="btn-secondary flex-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {resubmitting ? '⏳ Submitting…' : '🔁 Resubmit'}
+                </button>
+              )}
               <button onClick={() => setSelected(null)} className="btn-primary flex-1">Close</button>
             </div>
           </div>
