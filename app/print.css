@@ -1,0 +1,142 @@
+/* app/print.css */
+
+/* Hide the print component on screen; show only when printing */
+.print-only { display: none; }
+@media print {
+  body > * { display: none !important; }
+  .print-only { display: block !important; }
+}
+
+/* ── Receipt48 (thermal 80mm) ─────────────────────────────── */
+.receipt48 {
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 12px;
+  width: 72mm;
+  margin: 0 auto;
+  padding: 4mm;
+  color: #000;
+}
+.r48-center  { text-align: center; }
+.r48-bold    { font-weight: bold; }
+.r48-lg      { font-size: 14px; }
+.r48-sm      { font-size: 11px; }
+.r48-xs      { font-size: 10px; }
+.r48-mono    { font-family: 'Courier New', monospace; }
+.r48-indent  { padding-left: 8px; }
+.r48-row     { display: flex; justify-content: space-between; }
+.r48-divider {
+  border: none;
+  border-top: 1px dashed #000;
+  margin: 4px 0;
+}
+.r48-divider.r48-dotted { border-top-style: dotted; }
+
+/* ── InvoiceA4 ────────────────────────────────────────────── */
+.invoiceA4 {
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 12px;
+  width: 190mm;
+  margin: 0 auto;
+  padding: 10mm;
+  color: #000;
+}
+
+/* Header row: business info left, QR right */
+.a4-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 8mm;
+}
+.a4-header-left  { flex: 1; }
+.a4-header-right { flex-shrink: 0; margin-left: 8mm; }
+
+.a4-business-name {
+  font-size: 18px;
+  font-weight: bold;
+  margin-bottom: 2mm;
+}
+
+.a4-title {
+  font-size: 16px;
+  font-weight: bold;
+  text-align: center;
+  border-top: 2px solid #000;
+  border-bottom: 2px solid #000;
+  padding: 3mm 0;
+  margin-bottom: 6mm;
+  letter-spacing: 1px;
+}
+
+.a4-meta {
+  display: flex;
+  gap: 10mm;
+  margin-bottom: 6mm;
+}
+.a4-meta-block  { flex: 1; }
+.a4-meta-label  { font-weight: bold; font-size: 11px; text-transform: uppercase; margin-bottom: 2mm; }
+.a4-meta-row    { display: flex; gap: 4mm; justify-content: space-between; font-size: 11px; margin-bottom: 1mm; }
+
+.a4-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 4mm;
+}
+.a4-th {
+  background: #f0f0f0;
+  border: 1px solid #ccc;
+  padding: 2mm 3mm;
+  font-size: 11px;
+  font-weight: bold;
+}
+.a4-td {
+  border: 1px solid #ddd;
+  padding: 2mm 3mm;
+  font-size: 11px;
+  vertical-align: top;
+}
+.a4-tr:nth-child(even) { background: #fafafa; }
+
+.a4-left  { text-align: left; }
+.a4-right { text-align: right; }
+.a4-sm    { font-size: 10px; }
+.a4-xs    { font-size: 9px; }
+.a4-gray  { color: #666; }
+.a4-mono  { font-family: 'Courier New', monospace; }
+
+.a4-totals {
+  width: 60mm;
+  margin-left: auto;
+  margin-bottom: 6mm;
+}
+.a4-totals-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 1mm 0;
+  border-bottom: 1px solid #eee;
+  font-size: 11px;
+}
+.a4-totals-total {
+  font-weight: bold;
+  font-size: 13px;
+  border-top: 2px solid #000;
+  border-bottom: 2px solid #000;
+  padding: 2mm 0;
+}
+
+.a4-notes {
+  font-size: 11px;
+  margin-bottom: 6mm;
+  padding: 3mm;
+  border: 1px solid #eee;
+  background: #fafafa;
+}
+
+.a4-footer {
+  font-size: 9px;
+  color: #666;
+  text-align: center;
+  border-top: 1px solid #ccc;
+  padding-top: 3mm;
+  margin-top: 6mm;
+}

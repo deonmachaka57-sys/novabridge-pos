@@ -1,8 +1,10 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useRef } from 'react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/components/AuthProvider';
 import ReceiptQR from '@/components/ReceiptQR';
+import ReceiptPrint from '@/components/ReceiptPrint';
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
@@ -16,6 +18,12 @@ function ReceiptsInner() {
   const [limit,    setLimit]    = useState(20);
   const [loading,  setLoading]  = useState(true);
   const [selected, setSelected] = useState(null);
+  const [business, setBusiness] = useState(null);
+  const printRef = useRef(null);
+
+  function handlePrint() {
+    window.print();
+  }
 
   async function load(p = 1, s = search, lim = limit) {
     setLoading(true);
@@ -41,6 +49,12 @@ function ReceiptsInner() {
   }
 
   useEffect(() => { load(1); }, []);
+
+  useEffect(() => {
+    apiFetch('/api/business').then(res => {
+      if (res?.data) setBusiness(res.data);
+    });
+  }, []);
 
   function handleLimitChange(newLimit) {
     setLimit(newLimit);
@@ -189,12 +203,15 @@ function ReceiptsInner() {
               </div>
             </div>
             <div className="flex gap-3 mt-5">
-              <button onClick={() => window.print()} className="btn-secondary flex-1">🖨️ Print</button>
+              <button onClick={handlePrint} className="btn-secondary flex-1">🖨️ Print</button>
               <button onClick={() => setSelected(null)} className="btn-primary flex-1">Close</button>
             </div>
           </div>
         </div>
       )}
+
+      {/* Hidden print target — rendered outside modal so @media print can isolate it */}
+      <ReceiptPrint receipt={selected} business={business} printRef={printRef} />
     </div>
   );
 }
