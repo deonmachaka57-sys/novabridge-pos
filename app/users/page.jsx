@@ -3,10 +3,13 @@ import { useState, useEffect } from 'react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/components/AuthProvider';
 
-const ROLES = ['cashier','manager','admin'];
+// Admin can create manager or cashier only
+const CREATABLE_ROLES = ['cashier', 'manager'];
 
 function UsersInner() {
   const { apiFetch, user: me } = useAuth();
+  const isAdmin = me?.role === 'admin';
+
   const [users,   setUsers]   = useState([]);
   const [showAdd, setShowAdd] = useState(false);
   const [form,    setForm]    = useState({ email:'', password:'', firstName:'', lastName:'', role:'cashier' });
@@ -32,6 +35,7 @@ function UsersInner() {
   }
 
   async function toggleActive(userId, current) {
+    if (!isAdmin) return;
     await apiFetch('/api/users', { method:'PATCH', body: JSON.stringify({ userId, isActive: !current }) });
     load();
   }
@@ -41,16 +45,18 @@ function UsersInner() {
     admin:      'bg-blue-100 text-blue-700',
     manager:    'bg-indigo-100 text-indigo-700',
     cashier:    'bg-gray-100 text-gray-600',
-  }[r]);
+  }[r] ?? 'bg-gray-100 text-gray-600');
 
   return (
     <div className="p-8">
       <div className="flex justify-between items-center mb-6">
         <div>
           <h1 className="text-2xl font-bold">Users</h1>
-          <p className="text-gray-500 text-sm">{users.length} team members</p>
+          <p className="text-gray-500 text-sm">{users.length} team member{users.length !== 1 ? 's' : ''}</p>
         </div>
-        <button onClick={() => setShowAdd(true)} className="btn-primary">+ Add User</button>
+        {isAdmin && (
+          <button onClick={() => setShowAdd(true)} className="btn-primary">+ Add User</button>
+        )}
       </div>
 
       <div className="card p-0 overflow-hidden">
@@ -62,7 +68,7 @@ function UsersInner() {
               <th className="px-6 py-3 font-medium">Role</th>
               <th className="px-6 py-3 font-medium">Last Login</th>
               <th className="px-6 py-3 font-medium">Status</th>
-              <th className="px-6 py-3 font-medium">Actions</th>
+              {isAdmin && <th className="px-6 py-3 font-medium">Actions</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
@@ -71,34 +77,48 @@ function UsersInner() {
                 <td className="px-6 py-4 font-medium">{u.first_name} {u.last_name}</td>
                 <td className="px-6 py-4 text-gray-500">{u.email}</td>
                 <td className="px-6 py-4"><span className={`badge ${roleBadge(u.role)}`}>{u.role}</span></td>
-                <td className="px-6 py-4 text-gray-400">{u.last_login ? new Date(u.last_login).toLocaleString() : 'Never'}</td>
+                <td className="px-6 py-4 text-gray-400 text-xs">{u.last_login ? new Date(u.last_login).toLocaleString() : 'Never'}</td>
                 <td className="px-6 py-4">
                   <span className={`badge ${u.is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                     {u.is_active ? 'Active' : 'Blocked'}
                   </span>
                 </td>
-                <td className="px-6 py-4">
-                  {u.id !== me?.id && (
-                    <button onClick={() => toggleActive(u.id, u.is_active)}
-                      className={`text-xs ${u.is_active ? 'text-red-500 hover:underline' : 'text-green-600 hover:underline'}`}>
-                      {u.is_active ? 'Block' : 'Unblock'}
-                    </button>
-                  )}
-                </td>
+                {isAdmin && (
+                  <td className="px-6 py-4">
+                    {u.id !== me?.id && u.role !== 'admin' && (
+                      <button
+                        onClick={() => toggleActive(u.id, u.is_active)}
+                        className={`text-xs ${u.is_active ? 'text-red-500 hover:underline' : 'text-green-600 hover:underline'}`}
+                      >
+                        {u.is_active ? 'Block' : 'Unblock'}
+                      </button>
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
+            {users.length === 0 && (
+              <tr>
+                <td colSpan={isAdmin ? 6 : 5} className="px-6 py-10 text-center text-gray-400">
+                  No users yet.
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
 
-      {showAdd && (
+      {/* Add User modal — admin only */}
+      {isAdmin && showAdd && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6">
             <div className="flex justify-between items-center mb-5">
               <h3 className="font-bold text-lg">Add User</h3>
-              <button onClick={() => setShowAdd(false)} className="text-gray-400 text-2xl">×</button>
+              <button onClick={() => setShowAdd(false)} className="text-gray-400 text-2xl">&times;</button>
             </div>
-            {error && <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-600 text-sm">{error}</div>}
+            {error && (
+              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-600 text-sm">{error}</div>
+            )}
             <form onSubmit={handleCreate} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -126,7 +146,7 @@ function UsersInner() {
                 <label className="label">Role</label>
                 <select className="input" value={form.role}
                   onChange={e => setForm(f => ({...f, role:e.target.value}))}>
-                  {ROLES.map(r => <option key={r} value={r}>{r}</option>)}
+                  {CREATABLE_ROLES.map(r => <option key={r} value={r} className="capitalize">{r}</option>)}
                 </select>
               </div>
               <div className="flex gap-3 pt-2">

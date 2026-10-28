@@ -2,7 +2,7 @@ import { ok, err, withAuth } from '@/lib/api';
 import { hashPassword }      from '@/lib/auth';
 import { query }             from '@/lib/db';
 
-// GET — list users
+// GET — list users (admin + manager can view their business users)
 export const GET = withAuth(async (request, ctx, user) => {
   try {
     const res = await query(`
@@ -16,9 +16,9 @@ export const GET = withAuth(async (request, ctx, user) => {
   } catch (e) {
     return err(e.message, 500);
   }
-}, ['superadmin','admin','manager']);
+}, ['admin', 'manager']);
 
-// POST — create user
+// POST — create user (admin only)
 export const POST = withAuth(async (request, ctx, user) => {
   try {
     const { email, password, firstName, lastName, role, branchId } = await request.json();
@@ -26,10 +26,9 @@ export const POST = withAuth(async (request, ctx, user) => {
     if (!email || !password || !firstName || !lastName || !role)
       return err('All fields required');
 
+    // Admin can create manager or cashier; cannot create another admin or superadmin
     const allowed = {
-      superadmin: ['superadmin','admin','manager','cashier'],
-      admin:      ['manager','cashier'],
-      manager:    ['cashier'],
+      admin: ['manager', 'cashier'],
     };
     if (!allowed[user.role]?.includes(role))
       return err('You cannot create a user with that role', 403);
@@ -46,13 +45,17 @@ export const POST = withAuth(async (request, ctx, user) => {
     if (e.code === '23505') return err('Email already exists');
     return err(e.message, 500);
   }
-}, ['superadmin','admin','manager']);
+}, ['admin']);
 
-// PATCH — update user (toggle active, change role)
+// PATCH — toggle active / change role (admin only)
 export const PATCH = withAuth(async (request, ctx, user) => {
   try {
     const { userId, isActive, role } = await request.json();
     if (!userId) return err('userId required');
+
+    // Prevent admin from modifying their own account here or escalating to admin/superadmin
+    if (role && ['admin', 'superadmin'].includes(role))
+      return err('Cannot assign that role', 403);
 
     const updates = [];
     const values  = [];
@@ -63,11 +66,11 @@ export const PATCH = withAuth(async (request, ctx, user) => {
 
     values.push(userId, user.businessId);
     await query(
-      `UPDATE users SET ${updates.join(', ')} WHERE id = $${i} AND business_id = $${i+1}`,
+      `UPDATE users SET ${updates.join(', ')} WHERE id = $${i} AND business_id = $${i+1} AND role != 'superadmin'`,
       values
     );
     return ok({ updated: true });
   } catch (e) {
     return err(e.message, 500);
   }
-}, ['superadmin','admin','manager']);
+}, ['admin']);
