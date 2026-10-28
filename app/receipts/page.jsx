@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/components/AuthProvider';
+import ReceiptQR from '@/components/ReceiptQR';
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
@@ -26,6 +27,17 @@ function ReceiptsInner() {
       setPage(p);
     }
     setLoading(false);
+  }
+
+  // Open detail modal, then fetch (or regenerate) the fiscal QR image
+  async function openReceipt(r) {
+    setSelected(r);
+    const res = await apiFetch(`/api/fiscal/receipts/${r.id}/qr`);
+    if (res?.ok) {
+      setSelected(s => s?.id === r.id
+        ? { ...s, qr_code: res.qrCode, verification_code: res.verificationCode }
+        : s);
+    }
   }
 
   useEffect(() => { load(1); }, []);
@@ -90,7 +102,7 @@ function ReceiptsInner() {
                     </span>
                   </td>
                   <td className="px-6 py-4">
-                    <button onClick={() => setSelected(r)} className="text-brand-500 hover:underline text-xs">View</button>
+                    <button onClick={() => openReceipt(r)} className="text-brand-500 hover:underline text-xs">View</button>
                   </td>
                 </tr>
               ))}
@@ -160,12 +172,12 @@ function ReceiptsInner() {
                 <div><span className="text-gray-500">Total:</span> <strong>{parseFloat(selected.receipt_total).toFixed(2)}</strong></div>
                 <div><span className="text-gray-500">ZIMRA ID:</span> <strong>{selected.zimra_receipt_id || '—'}</strong></div>
               </div>
-              {selected.verification_code && (
-                <div className="p-3 bg-gray-50 rounded-lg">
-                  <p className="text-xs text-gray-500 mb-1">Verification Code</p>
-                  <p className="font-mono font-bold tracking-widest">{selected.verification_code}</p>
-                </div>
-              )}
+              <ReceiptQR
+                qrCode={selected.qr_code}
+                verificationCode={selected.verification_code}
+                qrUrl={selected.qr_url}
+                size={selected.print_form === 'Receipt48' ? 'sm' : 'md'}
+              />
               <div>
                 <p className="text-gray-500 mb-2">Line Items</p>
                 {(selected.receipt_lines || []).map((l,i) => (
