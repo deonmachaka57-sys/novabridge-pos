@@ -6,30 +6,27 @@ import { useAuth } from '@/components/AuthProvider';
 const CURRENCIES = ['USD','ZWG'];
 const PAYMENT_TYPES = ['Cash','Card','MobileWallet','BankTransfer','Credit','Other'];
 
-// Fallback used only when the device has no applicable_taxes from ZIMRA yet
+// Fallback tax presets — replaced with device's applicable_taxes once loaded.
+// Tax code 'A' = 15% standard rate per ZIMRA FDMS v7.2 spec.
 const FALLBACK_TAX_PRESETS = [
-  { label: '15% VAT', taxID: 1, taxPercent: 15,   taxCode: 'C' },
+  { label: '15% VAT', taxID: 1, taxPercent: 15,   taxCode: 'A' },
   { label: '0% VAT',  taxID: 2, taxPercent: 0,    taxCode: 'B' },
   { label: 'Exempt',  taxID: 3, taxPercent: null,  taxCode: 'D' },
 ];
 
-/** Convert a raw ZIMRA applicableTaxes entry into a UI-friendly preset object */
 function taxEntryToPreset(t) {
   const pct = t.taxPercent ?? t.taxRate ?? null;
-  const label = pct === null || pct === 0
-    ? (pct === 0 ? `0% ${t.taxCode}` : `Exempt (${t.taxCode})`)
+  const label = pct === null
+    ? `Exempt (${t.taxCode})`
+    : pct === 0
+    ? `0% ${t.taxCode}`
     : `${pct}% ${t.taxCode}`;
-  return {
-    label,
-    taxID:      t.taxID      ?? t.id,
-    taxPercent: pct,
-    taxCode:    t.taxCode    ?? t.code,
-  };
+  return { label, taxID: t.taxID ?? t.id, taxPercent: pct, taxCode: t.taxCode ?? t.code };
 }
 
-function newLine(taxPresets) {
-  const preset = (taxPresets || FALLBACK_TAX_PRESETS)[0];
-  return { id: Date.now(), name:'', qty:1, price:'', taxPreset: preset, hsCode:'' };
+function newLine(presets) {
+  const p = (presets || FALLBACK_TAX_PRESETS)[0];
+  return { id: Date.now(), name:'', qty:1, price:'', hsCode:'', taxPreset: p };
 }
 function calcLine(line) {
   return Math.round((parseFloat(line.price)||0) * (parseFloat(line.qty)||0) * 100) / 100;
@@ -37,6 +34,11 @@ function calcLine(line) {
 function calcTax(total, taxPercent) {
   if (!taxPercent) return 0;
   return Math.round(total * taxPercent / (100 + taxPercent) * 100) / 100;
+}
+function localIso() {
+  const now = new Date();
+  const pad = n => String(n).padStart(2,'0');
+  return `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
 }
 
 function POSInner() {
@@ -48,6 +50,9 @@ function POSInner() {
   // invoiceNo is assigned server-side — sequential per device, persisted in DB
   const [lines, setLines]         = useState([newLine(FALLBACK_TAX_PRESETS)]);
   const [payments, setPayments]   = useState([{ type:'Cash', amount:'' }]);
+  // B2B buyer details (optional — required when selling to a registered business)
+  const [showBuyer, setShowBuyer] = useState(false);
+  const [buyer, setBuyer]         = useState({ buyerTIN:'', buyerName:'', buyerAddress:'' });
   const [busy, setBusy]           = useState(false);
   const [result, setResult]       = useState(null);
   const [error, setError]         = useState('');
@@ -64,7 +69,6 @@ function POSInner() {
     });
   }, []);
 
-  // When the user switches device, reload that device's tax presets
   useEffect(() => {
     if (!deviceId) return;
     const dev = devices.find(d => d.id === deviceId);
@@ -73,14 +77,17 @@ function POSInner() {
 
   function applyDeviceTaxPresets(dev) {
     const raw = dev?.applicable_taxes;
+    let presets = FALLBACK_TAX_PRESETS;
     if (Array.isArray(raw) && raw.length > 0) {
-      const presets = raw.map(taxEntryToPreset);
-      setTaxPresets(presets);
-      // Reset lines so existing lines use the new first preset
-      setLines([newLine(presets)]);
-    } else {
-      setTaxPresets(FALLBACK_TAX_PRESETS);
+      presets = raw.map(taxEntryToPreset);
+    } else if (typeof raw === 'string') {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) presets = parsed.map(taxEntryToPreset);
+      } catch {}
     }
+    setTaxPresets(presets);
+    setLines([newLine(presets)]);
   }
 
   function updateLine(id, field, value) {
@@ -110,25 +117,35 @@ function POSInner() {
     try {
       if (!deviceId) throw new Error('Select a device first');
       if (lines.some(l => !l.name || !l.price)) throw new Error('Fill in all line items');
+      if (lines.some(l => !l.hsCode || !l.hsCode.trim())) throw new Error('HS code is required for all line items');
       if (Math.abs(paymentTotal - receiptTotal) > 0.01) throw new Error('Payment does not match total');
+
+      // Build buyer data — only include if TIN is provided (B2B transaction)
+      const buyerData = buyer.buyerTIN.trim()
+        ? {
+            buyerTIN:     buyer.buyerTIN.trim(),
+            buyerName:    buyer.buyerName.trim() || undefined,
+            buyerAddress: buyer.buyerAddress.trim() || undefined,
+          }
+        : undefined;
 
       const receipt = {
         receiptType:              'FiscalInvoice',
         receiptCurrency:          currency,
-        receiptDate:              (() => { const d = new Date(); d.setMinutes(d.getMinutes() + d.getTimezoneOffset() + 120); return d.toISOString().slice(0,19); })(),
+        receiptDate:              localIso(),
         // invoiceNo assigned sequentially by server — not sent from client
         receiptLinesTaxInclusive: true,
         receiptLines: lineData.map((l, i) => ({
-          receiptLineType:     'Sale',
-          receiptLineNo:       i + 1,
-          receiptLineName:     l.name,
-          receiptLinePrice:    parseFloat(l.price),
-          receiptLineQuantity: parseFloat(l.qty),
-          receiptLineTotal:    l.total,
-          taxID:               l.taxPreset.taxID,
-          taxPercent:          l.taxPreset.taxPercent,
-          taxCode:             l.taxPreset.taxCode,
-          ...(l.hsCode ? { receiptLineHSCode: l.hsCode } : {}),
+          receiptLineType:      'Sale',
+          receiptLineNo:        i + 1,
+          receiptLineName:      l.name,
+          receiptLineUnitPrice: parseFloat(l.price),
+          receiptLineQuantity:  parseFloat(l.qty),
+          receiptLineTotal:     l.total,
+          taxID:                l.taxPreset.taxID,
+          taxPercent:           l.taxPreset.taxPercent,
+          taxCode:              l.taxPreset.taxCode,
+          receiptLineHSCode:    l.hsCode.trim(),
         })),
         receiptTaxes: Object.values(taxMap).map(t => ({
           taxID:              t.taxID,
@@ -141,6 +158,7 @@ function POSInner() {
           .filter(p => parseFloat(p.amount) > 0)
           .map(p => ({ moneyTypeCode: p.type, paymentAmount: parseFloat(p.amount) })),
         receiptTotal: Math.round(receiptTotal * 100) / 100,
+        ...(buyerData ? { buyerData } : {}),
       };
 
       const res = await apiFetch('/api/fiscal/receipt', {
@@ -151,6 +169,8 @@ function POSInner() {
       setResult(res.data);
       setLines([newLine(taxPresets)]);
       setPayments([{ type:'Cash', amount:'' }]);
+      setBuyer({ buyerTIN:'', buyerName:'', buyerAddress:'' });
+      setShowBuyer(false);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -209,30 +229,93 @@ function POSInner() {
             </div>
           </div>
 
+          {/* B2B Buyer Details — required for B2B transactions per ZIMRA FDMS spec */}
+          <div className="card">
+            <button
+              type="button"
+              onClick={() => setShowBuyer(v => !v)}
+              className="w-full flex justify-between items-center text-left"
+            >
+              <div>
+                <span className="font-semibold text-sm">Buyer Details (B2B)</span>
+                <span className="ml-2 text-xs text-gray-400">
+                  {buyer.buyerTIN ? `TIN: ${buyer.buyerTIN}` : 'Optional — required for business-to-business sales'}
+                </span>
+              </div>
+              <span className="text-gray-400 text-lg">{showBuyer ? '▲' : '▼'}</span>
+            </button>
+
+            {showBuyer && (
+              <div className="mt-4 grid grid-cols-1 gap-3 border-t pt-4">
+                <div>
+                  <label className="label text-xs">
+                    Buyer TIN / VAT Number <span className="text-red-500">*</span>
+                    <span className="text-gray-400 font-normal ml-1">(required for B2B)</span>
+                  </label>
+                  <input
+                    className="input"
+                    placeholder="e.g. 1234567890"
+                    maxLength={20}
+                    value={buyer.buyerTIN}
+                    onChange={e => setBuyer(b => ({ ...b, buyerTIN: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="label text-xs">Buyer Name</label>
+                  <input
+                    className="input"
+                    placeholder="Business name"
+                    value={buyer.buyerName}
+                    onChange={e => setBuyer(b => ({ ...b, buyerName: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="label text-xs">Buyer Address</label>
+                  <input
+                    className="input"
+                    placeholder="Business address"
+                    value={buyer.buyerAddress}
+                    onChange={e => setBuyer(b => ({ ...b, buyerAddress: e.target.value }))}
+                  />
+                </div>
+                {!buyer.buyerTIN && (
+                  <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-lg p-2">
+                    ⚠️ Buyer TIN is mandatory for B2B transactions per ZIMRA FDMS v7.2. Leave this section collapsed for B2C sales.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
           <div className="card">
             <h2 className="font-semibold mb-4">Line Items</h2>
             <div className="space-y-3">
               {lines.map(line => (
                 <div key={line.id} className="grid grid-cols-12 gap-2 items-end">
-                  <div className="col-span-4">
+                  <div className="col-span-3">
                     <label className="label text-xs">Description</label>
                     <input className="input" placeholder="Item name"
                       value={line.name} onChange={e => updateLine(line.id,'name',e.target.value)} />
                   </div>
                   <div className="col-span-2">
+                    <label className="label text-xs">HS Code <span className="text-red-500">*</span></label>
+                    <input className="input" placeholder="e.g. 8471.30" maxLength={20}
+                      value={line.hsCode} onChange={e => updateLine(line.id,'hsCode',e.target.value)} />
+                  </div>
+                  <div className="col-span-1">
                     <label className="label text-xs">Qty</label>
                     <input className="input" type="number" min="0.001" step="any"
                       value={line.qty} onChange={e => updateLine(line.id,'qty',e.target.value)} />
                   </div>
                   <div className="col-span-2">
-                    <label className="label text-xs">Price</label>
+                    <label className="label text-xs">Unit Price</label>
                     <input className="input" type="number" min="0" step="0.01" placeholder="0.00"
                       value={line.price} onChange={e => updateLine(line.id,'price',e.target.value)} />
                   </div>
                   <div className="col-span-2">
                     <label className="label text-xs">Tax</label>
                     <select className="input" value={line.taxPreset.label}
-                      onChange={e => updateLine(line.id,'taxPreset', taxPresets.find(t => t.label === e.target.value))}>
+                      onChange={e => updateLine(line.id,'taxPreset', taxPresets.find(t => t.label === e.target.value) || taxPresets[0])}>
                       {taxPresets.map(t => <option key={t.label}>{t.label}</option>)}
                     </select>
                   </div>
@@ -291,6 +374,12 @@ function POSInner() {
               <span className="text-gray-500">VAT</span>
               <span>{totalTax.toFixed(2)}</span>
             </div>
+            {buyer.buyerTIN && (
+              <div className="flex justify-between text-xs mb-1">
+                <span className="text-gray-500">Buyer TIN</span>
+                <span className="font-mono">{buyer.buyerTIN}</span>
+              </div>
+            )}
             <div className="flex justify-between font-bold text-lg mt-2">
               <span>Total {currency}</span>
               <span>{receiptTotal.toFixed(2)}</span>
@@ -308,7 +397,7 @@ function POSInner() {
               className="btn-primary w-full mt-6 py-3 text-base">
               {busy ? 'Submitting to ZIMRA…' : '🧾 Issue Receipt'}
             </button>
-            <p className="text-center text-xs text-gray-400 mt-3">Receipt will be signed & submitted to ZIMRA</p>
+            <p className="text-center text-xs text-gray-400 mt-3">Receipt will be signed &amp; submitted to ZIMRA</p>
           </div>
         </div>
       </div>
