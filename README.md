@@ -11,12 +11,7 @@ Full fiscalisation POS system built with Next.js 14 + PostgreSQL.
 ## Folder structure expected
 
 ```
-Desktop/
-  API/                  ← zimra-fiscal engine (your existing folder)
-  novabridge-pos/       ← this project
-```
 
----
 
 ## 1. Install dependencies
 
@@ -32,7 +27,7 @@ npm install
 Edit `.env.local`:
 
 ```env
-DATABASE_URL=postgresql://postgres:yourpassword@localhost:5432/novabridge_pos
+DATABASE_URL=******
 JWT_SECRET=pick-a-long-random-string-here
 ZIMRA_ENV=test
 ```
